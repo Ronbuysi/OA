@@ -44,10 +44,15 @@ def main() -> None:
         window.resize(args.width, args.height)
         window.show()
         settle(app)
-        for name, index in (("home", 0), ("assets", 1), ("products", 2),
-                            ("psd_tool", 8), ("psd_text", 9)):
+        pages = (
+            ("home", 0), ("assets", 1), ("products", 2), ("organizer", 3),
+            ("tasks", 4), ("todo", 5), ("reports", 6), ("cleaner", 7),
+            ("psd_tool", 8), ("psd_text", 9), ("groups", 10), ("doc_create", 11),
+            ("settings", 12),
+        )
+        for name, index in pages:
             window.switch_page(index)
-            settle(app, 0.35)
+            settle(app, 0.55)
             path = args.out / f"{name}_{args.theme}_{args.width}x{args.height}.png"
             window.grab().save(str(path))
             print(path)

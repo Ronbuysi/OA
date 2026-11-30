@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "visual-workbench"
+version = "1.5.2"
+requires-python = ">=3.12"
+dependencies = [
+  "PySide6>=6.7",
+  "Pillow>=10.0",
+  "psd-tools>=1.9",
+  # psd-tools 的 composite() 渲染以下内容时按需 import，缺了会直接报
+  # "Gradient fills require: scipy" 之类，所以必须显式声明：
+  #   scipy         → 渐变填充
+  #   aggdraw       → 矢量蒙版
+  #   scikit-image  → 图层描边效果
+  "scipy>=1.11",
+  "aggdraw>=1.3",
+  "scikit-image>=0.22",
+  "attrs<25",
+  "openpyxl>=3.1",
+  "PyMuPDF>=1.24",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8.0", "pytest-qt>=4.4"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+qt_api = "pyside6"
+testpaths = ["tests"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
