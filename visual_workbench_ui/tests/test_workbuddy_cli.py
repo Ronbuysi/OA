@@ -77,6 +77,8 @@ def test_bundled_windows_entry_uses_own_runtime_and_lite_bundle(tmp_path, monkey
     assert command.environment["CODEBUDDY_FORCE_LITE_WB_BUNDLE"] == "1"
     assert "--tools" in command.arguments
     assert command.arguments[command.arguments.index("--tools") + 1] == ""
+    assert "--no-session-persistence" in command.arguments
+    assert command.arguments[command.arguments.index("--permission-mode") + 1] == "dontAsk"
     assert "--dangerously-skip-permissions" not in command.arguments
 
 

@@ -16,7 +16,8 @@ from .workbuddy_task import installed_workbuddy
 
 _OPTIONS = (
     "--print", "--input-format", "stream-json", "--output-format", "stream-json",
-    "--verbose", "--tools", "", "--strict-mcp-config", "--mcp-config",
+    "--verbose", "--no-session-persistence", "--tools", "",
+    "--permission-mode", "dontAsk", "--strict-mcp-config", "--mcp-config",
     '{"mcpServers":{}}', "--max-turns", "1",
 )
 _MAX_OUTPUT = 2 * 1024 * 1024

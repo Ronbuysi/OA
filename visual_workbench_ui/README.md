@@ -38,9 +38,9 @@ macOS/Linux 可以把激活命令替换为 `.venv/bin/activate`。
 
 WorkBuddy 的命令行入口需要有效登录和可用模型额度；桌面客户端已登录不保证命令行共享登录。首次提示未登录时，先按所使用 CLI 的登录指引完成登录，再回工作台重试。没有可用入口时，可以更新客户端，或在“命令行路径”填写实际 `codebuddy.exe` / CLI 脚本的完整路径；独立 JavaScript 脚本需要 Node.js，不接受 `.cmd` / `.bat` 启动器。
 
-自动调用使用临时工作目录，以标准输入传入文字和图片，以结构化输出接收结果；关闭 CLI 内置工具和外部 MCP，不要求读取整个素材库。停止或关闭窗口会结束本次本地生成进程；失败、超时或登录过期时保留输入，可重试或切换 API。凭据仅在本次程序运行中使用，不写入工作台数据库。命令行自身的会话保存策略由 WorkBuddy 管理。
+自动调用使用临时目录，通过标准输入传入文字和截图。CLI 使用空工具列表和空 MCP 配置，当前生成任务的会话保存在内存中。停止或关闭窗口会结束本次进程。登录过期、失败或超时会保留输入，方便重试或切换 API。工作台中的 API Key 和授权令牌在本次运行期间有效。
 
-协议依据：[WorkBuddy 命令行无头模式](https://www.workbuddy.cn/docs/cli/headless)。产品继续以 Windows 为目标。本次开发机是 macOS，仅验证了本机内置入口可以启动并返回登录状态；截图识别、分组和停止流程通过模拟 CLI 子进程及 API 测试验证。Python 3.12 / PySide6 6.8.3 的 macOS 开发环境中，116 项测试分组通过（94 项功能组及 22 项独立进程界面安全检查）。Windows 客户端启动、命令行登录和 EXE 构建仍需在 Windows 上验收。
+Windows 上如果内置入口提示未登录，可以按官方指南登录独立版 CodeBuddy，再在工作台的「命令行路径」填写已登录的 `codebuddy.exe`。使用 npm 版时，选择实际 CLI 脚本路径并确保 Node.js 已加入 PATH。[官方安装与登录指南](https://www.codebuddy.cn/docs/cli/quickstart) · [命令行协议](https://www.workbuddy.cn/docs/cli/headless)
 
 ## Windows 打包
 
@@ -50,4 +50,8 @@ WorkBuddy 的命令行入口需要有效登录和可用模型额度；桌面客�
 powershell -ExecutionPolicy Bypass -File packaging\build_windows.ps1
 ```
 
-构建结果为 `dist\电商视觉工作台.exe`。Windows 构建会同时执行测试。
+构建脚本会使用 Python 3.12 或更高版本，安装测试和打包依赖，运行测试并自检新生成的 Windows EXE。默认产物为 `dist\电商视觉工作台.exe`。如已有包含项目依赖、pytest 和 PyInstaller 的环境，可以传入解释器路径复用它。
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File packaging\build_windows.ps1 -Python C:\venvs\workbench\Scripts\python.exe -UseExistingDependencies
+```

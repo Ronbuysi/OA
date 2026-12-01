@@ -1,58 +1,87 @@
+﻿param(
+    [string]$Python,
+    [switch]$UseExistingDependencies
+)
+
 $ErrorActionPreference = "Stop"
-$ProjectRoot = Split-Path -Parent $PSScriptRoot
-Set-Location $ProjectRoot
+$ProjectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
+$VersionCheck = 'import sys; sys.exit(sys.version_info < (3, 12))'
 
+function Invoke-PythonStep {
+    param(
+        [string]$Step,
+        [string[]]$Arguments
+    )
+    & $PythonExecutable @Arguments
+    if ($LASTEXITCODE -ne 0) {
+        throw "$Step failed (exit $LASTEXITCODE)."
+    }
+}
+
+Push-Location -LiteralPath $ProjectRoot
 try {
-    $pythonInVenv = Join-Path $ProjectRoot ".venv\Scripts\python.exe"
-
-    if (-not (Test-Path $pythonInVenv)) {
-        # 依次尝试 py、python、python3；注意跳过 Microsoft Store 的 python.exe 占位 stub
-        $candidates = @()
-        $pyCmd = Get-Command py -ErrorAction SilentlyContinue
-        if ($null -ne $pyCmd) { $candidates += @("py", "-3.12") }
-        foreach ($name in @("python", "python3")) {
-            $cmd = Get-Command $name -ErrorAction SilentlyContinue
-            if ($null -ne $cmd -and $cmd.Source -notlike "*WindowsApps*") {
-                $candidates += @($name)
+    if ($Python) {
+        $PythonExecutable = (Resolve-Path -LiteralPath $Python).Path
+    } else {
+        $PythonExecutable = Join-Path $ProjectRoot ".venv\Scripts\python.exe"
+        if (-not (Test-Path -LiteralPath $PythonExecutable -PathType Leaf)) {
+            $candidates = @()
+            $launcher = Get-Command py -CommandType Application -ErrorAction SilentlyContinue
+            if ($launcher) {
+                $candidates += @{ Executable = $launcher.Source; Options = @("-3") }
+            }
+            foreach ($name in @("python", "python3")) {
+                $candidate = Get-Command $name -CommandType Application -ErrorAction SilentlyContinue
+                if ($candidate -and $candidate.Source -notlike "*\WindowsApps\*") {
+                    $candidates += @{ Executable = $candidate.Source; Options = @() }
+                }
+            }
+            $created = $false
+            foreach ($candidate in $candidates) {
+                $options = $candidate.Options
+                $bootstrap = $candidate.Executable
+                & $bootstrap @options -c $VersionCheck *> $null
+                if ($LASTEXITCODE -ne 0) { continue }
+                & $bootstrap @options -m venv .venv
+                if ($LASTEXITCODE -ne 0) { throw "创建打包虚拟环境失败 (exit $LASTEXITCODE)。" }
+                $created = $true
+                break
+            }
+            if (-not $created) {
+                throw "未找到 Python 3.12 或更高版本。请安装后重试，或通过 -Python 指定现有解释器。"
             }
         }
-        if ($candidates.Count -eq 0) {
-            throw "未找到可用的 Python。请从 python.org 安装 Python 3.12 或更高版本（不要只用 Microsoft Store 占位版本），安装时勾选 Add to PATH。"
-        }
-        $venvCreated = $false
-        for ($i = 0; $i -lt $candidates.Count; $i++) {
-            $exe = $candidates[$i]
-            $extraArgs = @()
-            if ($exe -eq "py" -and ($i + 1) -lt $candidates.Count -and $candidates[$i + 1] -eq "-3.12") {
-                $extraArgs = @("-3.12")
-                $i++
-            }
-            & $exe @extraArgs -m venv .venv
-            if (Test-Path $pythonInVenv) { $venvCreated = $true; break }
-        }
-        if (-not $venvCreated) {
-            throw "虚拟环境创建失败：$pythonInVenv"
-        }
     }
 
-    if (-not (Test-Path $pythonInVenv)) {
-        throw "虚拟环境创建失败：$pythonInVenv"
+    Invoke-PythonStep "Python version check" @("-c", $VersionCheck)
+    if (-not $UseExistingDependencies) {
+        Invoke-PythonStep "Dependency installation" @("-m", "pip", "install", "-e", ".[test,build]")
+    }
+    Invoke-PythonStep "pytest" @("-m", "pytest", "-q")
+    Invoke-PythonStep "PyInstaller" @("-m", "PyInstaller", "--noconfirm", "packaging\visual_workbench.spec")
+
+    $exeRelativePath = "dist\电商视觉工作台.exe"
+    if ($env:WORKBENCH_ONEDIR -eq "1") {
+        $exeRelativePath = "dist\电商视觉工作台\电商视觉工作台.exe"
+    }
+    $exePath = Join-Path $ProjectRoot $exeRelativePath
+    if (-not (Test-Path -LiteralPath $exePath -PathType Leaf)) {
+        throw "未找到构建产物 $exePath"
     }
 
-    & $pythonInVenv -m pip install -e ".[test]"
-    & $pythonInVenv -m pytest -q
-    & $pythonInVenv -m PyInstaller --noconfirm --clean packaging\visual_workbench.spec
-
-    $exePath = Join-Path $ProjectRoot "dist\电商视觉工作台.exe"
-    if (-not (Test-Path $exePath)) {
-        throw "构建命令结束，但没有找到 $exePath"
+    $previousQtPlatform = $env:QT_QPA_PLATFORM
+    try {
+        $env:QT_QPA_PLATFORM = "offscreen"
+        $selfTest = Start-Process -FilePath $exePath -ArgumentList "--self-test" -WindowStyle Hidden -Wait -PassThru
+        if ($selfTest.ExitCode -ne 0) {
+            throw "EXE 启动自检失败 (exit $($selfTest.ExitCode))。"
+        }
+    } finally {
+        $env:QT_QPA_PLATFORM = $previousQtPlatform
     }
 
-    Write-Host "构建完成：$exePath" -ForegroundColor Green
-    Read-Host "按回车关闭窗口"
-    exit 0
-} catch {
-    Write-Host "构建失败：$($_.Exception.Message)" -ForegroundColor Red
-    Read-Host "按回车关闭窗口"
-    exit 1
+    Write-Host "EXE 启动自检通过"
+    Get-FileHash -LiteralPath $exePath -Algorithm SHA256
+} finally {
+    Pop-Location
 }
