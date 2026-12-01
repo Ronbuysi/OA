@@ -5,6 +5,7 @@ import base64
 import json
 import os
 import re
+import sys
 import tempfile
 from pathlib import Path
 
@@ -12,6 +13,11 @@ from .performance_draft import parse_answer_text
 
 
 def installed_workbuddy() -> Path | None:
+    if sys.platform == "darwin":
+        for name in ("WorkBuddy", "WorkBuddy AI"):
+            executable = Path(f"/Applications/{name}.app/Contents/MacOS/Electron")
+            if executable.is_file():
+                return executable
     if os.name != "nt":
         return None
     import winreg

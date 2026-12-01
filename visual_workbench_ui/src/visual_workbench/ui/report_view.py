@@ -716,6 +716,7 @@ class ReportPage(QWidget):
                 self.repository.get_setting("performance_ai_url"),
                 self.repository.get_setting("performance_ai_model"),
                 provider=self.repository.get_setting("performance_ai_provider", "api"),
+                workbuddy_cli=self.repository.get_setting("performance_workbuddy_cli"),
             )
         dialog = PerformanceDraftDialog(
             start, collect_month_records(self.repository, start, end), self._performance_model,
@@ -729,6 +730,7 @@ class ReportPage(QWidget):
         self.repository.set_setting("performance_ai_url", config.url)
         self.repository.set_setting("performance_ai_model", config.model)
         self.repository.set_setting("performance_ai_provider", config.provider)
+        self.repository.set_setting("performance_workbuddy_cli", config.workbuddy_cli)
         self._performance_model = config
 
     def _fill_month_draft(self, key: str, text: str) -> bool:

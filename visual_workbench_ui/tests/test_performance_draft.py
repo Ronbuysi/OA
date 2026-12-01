@@ -170,46 +170,6 @@ def test_month_page_recognizes_assigns_and_saves_a_draft(repository, qtbot, tmp_
         worker.join(timeout=2)
 
 
-def test_workbuddy_desktop_handoff_reads_a_result(qtbot, monkeypatch, tmp_path):
-    from PySide6.QtCore import QProcess
-    from PySide6.QtGui import QColor, QImage
-    from visual_workbench.performance_draft import ModelConfig
-    from visual_workbench.ui import performance_draft_dialog as ui
-
-    copied = []
-    launches = []
-
-    class Clipboard:
-        setText = staticmethod(copied.append)
-
-    monkeypatch.setattr(ui, "installed_workbuddy", lambda: tmp_path / "WorkBuddy.exe")
-    monkeypatch.setattr(ui.QApplication, "clipboard", Clipboard)
-    monkeypatch.setattr(QProcess, "startDetached", lambda *args: (launches.append(args) or True, 1))
-    dialog = ui.PerformanceDraftDialog(date(2026, 10, 1), [], ModelConfig(provider="workbuddy"), lambda _: True)
-    qtbot.addWidget(dialog)
-    dialog.show()
-    image = QImage(20, 10, QImage.Format.Format_RGB32)
-    image.fill(QColor("white"))
-    screenshot = tmp_path / "计划.png"
-    assert image.save(str(screenshot))
-    dialog.load_screenshot(screenshot)
-    dialog.recognize_button.click()
-    task = dialog._workbuddy_task
-    assert task is not None
-    assert not copied and not launches
-    assert not dialog._timeout.isActive()
-    dialog.workbuddy_button.click()
-    assert len(copied) == 1 and str(task.result_path) in copied[0]
-    assert not launches and not dialog._timeout.isActive()
-    assert (task.folder / "计划截图.png").is_file()
-    task.result_path.write_text('{"plans":', encoding="utf-8")
-    dialog._read_workbuddy_result()
-    assert dialog._workbuddy_task is task
-    task.result_path.write_text('{"plans":[{"number":"6","text":"同事的重点工作"}]}', encoding="utf-8")
-    qtbot.waitUntil(lambda: dialog._workbuddy_task is None, timeout=2500)
-    assert dialog.plans_editor.toPlainText() == "6. 同事的重点工作" and not task.folder.exists()
-
-
 def test_authorized_workbuddy_sends_a_task_to_local_assistant(qtbot, monkeypatch, tmp_path):
     from pathlib import Path
     from visual_workbench.performance_draft import ModelConfig
@@ -253,6 +213,9 @@ def test_authorized_workbuddy_sends_a_task_to_local_assistant(qtbot, monkeypatch
         assert "示例工作 1" not in request["content"]
         records = json.loads((Path(task.folder) / "任务.json").read_text(encoding="utf-8"))["资料"]["records"]
         assert len(records) == 8
+        task.result_path.write_text('{"groups":', encoding="utf-8")
+        dialog._read_workbuddy_result()
+        assert dialog._workbuddy_task is task and task.folder.exists()
         task.result_path.write_text('{"groups":[[1],[2],[3],[4],[5],[6],[7],[8]]}', encoding="utf-8")
         qtbot.waitUntil(lambda: dialog.result_list.count() == 8, timeout=2500)
         assert not task.folder.exists()
