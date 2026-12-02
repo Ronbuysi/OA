@@ -21,6 +21,7 @@ class ModelConfig:
     api_key: str = field(default="", repr=False)
     provider: str = "api"
     workbuddy_token: str = field(default="", repr=False)
+    workbuddy_cli: str = ""
 
     def chat_endpoint(self) -> str:
         if not self.model.strip():

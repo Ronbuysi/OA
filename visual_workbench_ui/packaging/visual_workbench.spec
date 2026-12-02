@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""电商视觉工作台 PyInstaller onefile 打包配置（v1.5.1）。
+"""电商视觉工作台 PyInstaller onefile 打包配置（v1.6）。
 
 相对旧版的改动（吸收 v1.5.1 交付包 release.spec 的修复）：
 1. 用 collect_all("psd_tools") 全量收集其数据文件与原生库——composite() 渲染

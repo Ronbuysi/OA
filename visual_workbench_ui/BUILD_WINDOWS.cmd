@@ -8,5 +8,5 @@ if errorlevel 1 (
     pause
     exit /b 1
 )
-echo Build complete. Double-click dist\电商视觉工作台.exe to start.
+echo Build and self-test complete. See the output path above.
 pause

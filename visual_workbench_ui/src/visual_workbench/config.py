@@ -5,8 +5,8 @@ from pathlib import Path
 
 
 APP_NAME = "VisualWorkbench"
-APP_VERSION = "v1.5.3"
-APP_FULL_VERSION = "v1.5.3 Studio Pro"
+APP_VERSION = "v1.6"
+APP_FULL_VERSION = "v1.6 Studio Pro"
 
 
 def app_data_dir() -> Path:

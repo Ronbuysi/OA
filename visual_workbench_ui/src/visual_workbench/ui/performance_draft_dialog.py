@@ -21,6 +21,7 @@ from ..performance_draft import (
     recognition_messages, recognized_plans,
 )
 from ..workbuddy_task import WorkBuddyTask, installed_workbuddy
+from .. import workbuddy_cli
 
 _MAX_IMAGE_SIDE = 3000
 _MAX_IMAGE_BYTES = 8 * 1024 * 1024
@@ -169,7 +170,7 @@ class _ModelSettingsDialog(QDialog):
         self.form = QFormLayout()
         self.provider = QComboBox()
         self.provider.addItem("OpenAI 兼容 API", "api")
-        self.provider.addItem("本机 WorkBuddy", "workbuddy")
+        self.provider.addItem("本机 WorkBuddy（自动调用）", "workbuddy")
         self.form.addRow("生成方式", self.provider)
         self.url = QLineEdit(config.url)
         self.url.setPlaceholderText("https://服务地址/v1")
@@ -183,11 +184,14 @@ class _ModelSettingsDialog(QDialog):
         self.buddy_token = QLineEdit(config.workbuddy_token)
         self.buddy_token.setEchoMode(QLineEdit.EchoMode.Password)
         self.buddy_token.setClearButtonEnabled(True)
-        self.buddy_token.setPlaceholderText("可选，留空时在 WorkBuddy 粘贴发送")
+        self.buddy_token.setPlaceholderText("可选；已有开放平台令牌时填写")
+        self.buddy_cli = QLineEdit(config.workbuddy_cli)
+        self.buddy_cli.setPlaceholderText("留空自动检测；也可填写 codebuddy.exe 或 CLI 脚本完整路径")
         self.form.addRow("API 地址", self.url)
         self.form.addRow("模型 ID", self.model)
         self.form.addRow("API Key", self.key)
         self.form.addRow("WorkBuddy 授权令牌", self.buddy_token)
+        self.form.addRow("命令行路径（可选）", self.buddy_cli)
         root.addLayout(self.form)
         self.status = _label("")
         root.addWidget(self.status)
@@ -206,9 +210,11 @@ class _ModelSettingsDialog(QDialog):
         for field in (self.url, self.model, self.key):
             self.form.setRowVisible(field, not use_workbuddy)
         self.form.setRowVisible(self.buddy_token, use_workbuddy)
+        self.form.setRowVisible(self.buddy_cli, use_workbuddy)
         if use_workbuddy:
             self.help.setText(
-                "电脑装有 WorkBuddy 即可接力。填写已授权的开放平台访问令牌可自动发送到关联的电脑。令牌仅本次运行有效。"
+                "自动调用本机 WorkBuddy，传入截图和记录并接收结果。命令行入口需先登录；无需复制指令。"
+                "也支持已授权的开放平台令牌，令牌仅本次运行有效。"
             )
         else:
             self.help.setText("填写支持图片输入的 OpenAI 兼容服务。API Key 在本次运行期间有效。")
@@ -218,6 +224,7 @@ class _ModelSettingsDialog(QDialog):
         config = ModelConfig(
             self.url.text().strip(), self.model.text().strip(), self.key.text().strip(),
             self.provider.currentData(), self.buddy_token.text().strip(),
+            self.buddy_cli.text().strip(),
         )
         try:
             if config.provider == "api":
@@ -246,6 +253,7 @@ class PerformanceDraftDialog(QDialog):
         self._network = QNetworkAccessManager(self)
         self._reply: QNetworkReply | None = None
         self._workbuddy_task: WorkBuddyTask | None = None
+        self._workbuddy_job: workbuddy_cli.LocalTask | None = None
         self._accept_workbuddy_result: Callable[[dict], None] | None = None
         self._workbuddy_poll = QTimer(self)
         self._workbuddy_poll.setInterval(450)
@@ -277,10 +285,6 @@ class PerformanceDraftDialog(QDialog):
         self.copy_button = QPushButton("复制本行")
         self.copy_button.clicked.connect(self._copy_current_row)
         actions.addWidget(self.copy_button)
-        self.workbuddy_button = QPushButton("复制 WorkBuddy 指令")
-        self.workbuddy_button.clicked.connect(self._copy_workbuddy_prompt)
-        self.workbuddy_button.hide()
-        actions.addWidget(self.workbuddy_button)
         self.stop_button = QPushButton("停止等待")
         self.stop_button.clicked.connect(self._stop_request)
         self.stop_button.hide()
@@ -411,7 +415,7 @@ class PerformanceDraftDialog(QDialog):
             self.model_notice.setText(
                 "本机 WorkBuddy · 已配置自动发送。完成后自动读取结果。"
                 if self.config.workbuddy_token else
-                "本机 WorkBuddy · 准备任务后复制指令，在 WorkBuddy 新建任务粘贴发送。"
+                "本机 WorkBuddy · 自动发送截图和完成记录，完成后自动读取结果，无需复制指令。"
             )
         elif not self.config.url or not self.config.model:
             self.model_notice.setText("请先配置模型。识别时发送截图，分配时发送已核对的计划和完成记录。")
@@ -571,7 +575,7 @@ class PerformanceDraftDialog(QDialog):
             self.accept()
 
     def _request(self, messages: list[dict], callback: Callable[[dict], None], progress: str):
-        if self._reply is not None or self._workbuddy_task is not None:
+        if self._reply is not None or self._workbuddy_task is not None or self._workbuddy_job is not None:
             return
         if self.config.provider == "workbuddy":
             self._start_workbuddy(messages, callback)
@@ -602,7 +606,6 @@ class PerformanceDraftDialog(QDialog):
         self.inputs.setEnabled(not busy)
         self.generate_button.setEnabled(not busy)
         self.stop_button.setVisible(busy)
-        self.workbuddy_button.setVisible(busy and self._workbuddy_task is not None)
 
     def _finish_request(self, reply: QNetworkReply, callback: Callable[[dict], None]):
         if reply is not self._reply:
@@ -631,6 +634,9 @@ class PerformanceDraftDialog(QDialog):
             reply.deleteLater()
 
     def _start_workbuddy(self, messages: list[dict], callback: Callable[[dict], None]):
+        if not self.config.workbuddy_token:
+            self._start_workbuddy_cli(messages, callback)
+            return
         if installed_workbuddy() is None:
             raise ValueError("本机未检测到 WorkBuddy。请打开已安装的 WorkBuddy，或在模型设置中选择 API。")
         try:
@@ -640,25 +646,26 @@ class PerformanceDraftDialog(QDialog):
         self._workbuddy_task = task
         self._accept_workbuddy_result = callback
         self._set_busy(True)
-        if self.config.workbuddy_token:
-            self.workbuddy_button.hide()
-            self._workbuddy_poll.start()
-            self._timeout.start(_WORKBUDDY_TIMEOUT_MS)
-            reply = self._post(WORKBUDDY_ASSISTANT_URL, self.config.workbuddy_token,
-                               {"content": task.prompt, "msg_type": "text"})
-            reply.finished.connect(lambda: self._workbuddy_dispatched(reply))
-            self.status.setText("正在发送任务到 WorkBuddy…")
-        else:
-            self.status.setText("任务已准备好。点「复制 WorkBuddy 指令」，再到 WorkBuddy 粘贴发送。")
+        self._workbuddy_poll.start()
+        self._timeout.start(_WORKBUDDY_TIMEOUT_MS)
+        reply = self._post(WORKBUDDY_ASSISTANT_URL, self.config.workbuddy_token,
+                           {"content": task.prompt, "msg_type": "text"})
+        reply.finished.connect(lambda: self._workbuddy_dispatched(reply))
+        self.status.setText("正在发送任务到 WorkBuddy…")
 
-    def _copy_workbuddy_prompt(self):
-        if self._workbuddy_task is None:
-            return
-        QApplication.clipboard().setText(self._workbuddy_task.prompt)
-        self._timeout.stop()
-        if not self._workbuddy_poll.isActive():
-            self._workbuddy_poll.start()
-        self.status.setText("指令已复制。在 WorkBuddy 新建任务粘贴并发送，保持此窗口打开以接收结果。")
+    def _start_workbuddy_cli(self, messages: list[dict], callback: Callable[[dict], None]):
+        command = workbuddy_cli.find_command(self.config.workbuddy_cli)
+        payload = workbuddy_cli.encode_input(messages)
+        try:
+            self._workbuddy_job = workbuddy_cli.LocalTask(command, payload)
+        except OSError:
+            raise ValueError("无法创建 WorkBuddy 临时目录，请检查磁盘空间和目录权限。") from None
+        self.destroyed.connect(self._workbuddy_job.close)
+        self._accept_workbuddy_result = callback
+        self._set_busy(True)
+        self.status.setText("正在通过本机 WorkBuddy 自动生成，请稍候…")
+        self._workbuddy_poll.start()
+        self._timeout.start(_WORKBUDDY_TIMEOUT_MS)
 
     def _workbuddy_dispatched(self, reply: QNetworkReply):
         if reply is not self._reply:
@@ -670,22 +677,25 @@ class PerformanceDraftDialog(QDialog):
                     or payload.get("code") != 0 or not payload.get("data", {}).get("message_id")):
                 raise ValueError
         except (ValueError, AttributeError):
-            self._timeout.stop()
-            self.workbuddy_button.show()
-            self.status.setText("WorkBuddy 自动发送失败。可点「复制 WorkBuddy 指令」，到 WorkBuddy 手动发送。")
+            self._abort_request()
+            self.status.setText("WorkBuddy 自动发送失败，请检查授权令牌后重试，或切换 API。输入已保留。")
         else:
             self.status.setText("任务已发送到已关联的 WorkBuddy，正在等待本机结果…")
         finally:
             reply.deleteLater()
 
     def _read_workbuddy_result(self):
-        task = self._workbuddy_task
+        task = self._workbuddy_job or self._workbuddy_task
         if task is None:
             return
         try:
             answer = task.read_result()
-        except ValueError:
-            self.status.setText("收到的结果格式有误，请让 WorkBuddy 按任务要求重写结果.json。")
+        except ValueError as exc:
+            if self._workbuddy_job is not None:
+                self._abort_request()
+                self.status.setText(str(exc))
+            else:
+                self.status.setText("正在等待 WorkBuddy 写入完整结果…")
             return
         if answer is None:
             return
@@ -700,6 +710,10 @@ class PerformanceDraftDialog(QDialog):
     def _abort_request(self):
         self._timeout.stop()
         self._workbuddy_poll.stop()
+        job, self._workbuddy_job = self._workbuddy_job, None
+        if job is not None:
+            self.destroyed.disconnect(job.close)
+            job.close()
         reply, self._reply = self._reply, None
         if reply is not None:
             reply.abort()

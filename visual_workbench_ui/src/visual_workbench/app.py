@@ -137,6 +137,16 @@ def packaged_self_test() -> int:
             render_pdf_preview(pdf_path, preview_path, (80, 60))
             if not preview_path.is_file() or preview_path.stat().st_size == 0:
                 return 9
+            from datetime import date
+            from .performance_draft import ModelConfig
+            from .ui.performance_draft_dialog import PerformanceDraftDialog
+
+            draft_dialog = PerformanceDraftDialog(
+                date.today().replace(day=1), [], ModelConfig(), lambda _draft: False, window.report_page,
+            )
+            draft_dialog.reject()
+            draft_dialog.deleteLater()
+
             window.product_page.prepare_shutdown()
             for pool in window._background_pools():
                 if not pool.waitForDone(10000):
